@@ -1,1 +1,332 @@
-{\rtf1}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MedCheck — Health Claim Verifier</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      .verdict-supported {
+        @apply bg-emerald-100 text-emerald-800 border-emerald-300;
+      }
+      .verdict-misleading {
+        @apply bg-amber-100 text-amber-800 border-amber-300;
+      }
+      .verdict-false {
+        @apply bg-rose-100 text-rose-800 border-rose-300;
+      }
+      .verdict-context {
+        @apply bg-sky-100 text-sky-800 border-sky-300;
+      }
+    </style>
+  </head>
+  <body class="bg-slate-50 text-slate-800 min-h-screen">
+    <header class="bg-white border-b border-slate-200">
+      <div class="max-w-3xl mx-auto px-4 py-5">
+        <h1 class="text-2xl font-bold tracking-tight">MedCheck</h1>
+        <p class="text-sm text-slate-500">
+          Paste a health claim. Get a plain-language verdict + trusted sources.
+        </p>
+      </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 py-8 space-y-6">
+      <!-- Input card -->
+      <section
+        class="bg-white rounded-xl shadow-sm border border-slate-200 p-5"
+      >
+        <label for="claimInput" class="block text-sm font-semibold mb-2">
+          Paste a WhatsApp forward, TikTok caption, or health claim
+        </label>
+        <textarea
+          id="claimInput"
+          rows="4"
+          class="w-full rounded-lg border border-slate-300 p-3 text-sm focus:ring-2 focus:ring-slate-900 focus:outline-none"
+          placeholder="e.g., 'Drinking lemon water cures cancer' or 'Vaccines cause autism'"
+        ></textarea>
+
+        <div class="flex flex-wrap items-center gap-3 mt-4">
+          <button
+            id="verifyBtn"
+            class="inline-flex items-center justify-center rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 transition disabled:opacity-50"
+          >
+            Verify claim
+          </button>
+
+          <button
+            id="demoBtn"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+          >
+            Try a sample myth
+          </button>
+        </div>
+
+        <p class="text-xs text-slate-400 mt-3">
+          MedCheck is for health education only — not medical advice. Always
+          consult a clinician for personal decisions.
+        </p>
+      </section>
+
+      <!-- Loading state -->
+      <div
+        id="loadingState"
+        class="hidden bg-white rounded-xl border border-slate-200 p-6 text-center"
+      >
+        <p class="text-sm text-slate-500 animate-pulse">
+          Checking trusted sources…
+        </p>
+      </div>
+
+      <!-- Result -->
+      <section id="resultSection" class="hidden space-y-4">
+        <!-- Verdict badge -->
+        <div id="verdictBox" class="rounded-xl border p-4">
+          <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">
+            Verdict
+          </p>
+          <p id="verdictText" class="text-lg font-bold"></p>
+        </div>
+
+        <!-- Plain-language explanation -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <h2
+            class="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-2"
+          >
+            Plain-language explanation
+          </h2>
+          <p
+            id="explanationText"
+            class="text-sm leading-relaxed text-slate-700"
+          ></p>
+        </div>
+
+        <!-- Citations -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <h2
+            class="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-3"
+          >
+            Trusted sources
+          </h2>
+          <ul id="citationsList" class="space-y-2 text-sm"></ul>
+        </div>
+
+        <!-- Shareable card -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <h2
+            class="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-3"
+          >
+            Shareable fact-check card
+          </h2>
+          <div
+            id="shareCardPreview"
+            class="rounded-lg bg-slate-900 text-white p-4 text-sm whitespace-pre-wrap font-mono"
+          ></div>
+          <button
+            id="copyCardBtn"
+            class="mt-3 inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 transition"
+          >
+            Copy shareable card
+          </button>
+          <span id="copyFeedback" class="ml-3 text-xs text-emerald-700 hidden"
+            >Copied!</span
+          >
+        </div>
+      </section>
+    </main>
+
+    <script>
+      // ====== CONFIG ======
+      // Replace with your n8n production webhook URL after building the workflow.
+      const WEBHOOK_URL = "https://YOUR-N8N-INSTANCE/webhook/medcheck";
+
+      // ====== DEMO FALLBACK DATA (3 real myths) ======
+      const DEMO_RESULTS = {
+        lemon: {
+          verdict: "False",
+          explanation:
+            "There is no scientific evidence that lemon water cures cancer. Cancer is a complex group of diseases; no single food or drink can cure it. Claims like this can delay real treatment and cause harm.",
+          citations: [
+            {
+              label: "PubMed — Citrus and cancer: a review",
+              url: "https://pubmed.ncbi.nlm.nih.gov/?term=lemon+cancer+cure",
+            },
+            {
+              label: "WHO — Cancer fact sheet",
+              url: "https://www.who.int/news-room/fact-sheets/detail/cancer",
+            },
+          ],
+        },
+        vaccine: {
+          verdict: "False",
+          explanation:
+            "Large, repeated studies involving millions of children have found no link between vaccines and autism. The original 1998 paper that started this myth was retracted and its author lost his medical license.",
+          citations: [
+            {
+              label: "PubMed — Vaccines and autism: a systematic review",
+              url: "https://pubmed.ncbi.nlm.nih.gov/?term=vaccines+autism+systematic+review",
+            },
+            {
+              label: "CDC — Vaccines and autism",
+              url: "https://www.cdc.gov/vaccinesafety/concerns/autism.html",
+            },
+          ],
+        },
+        bleach: {
+          verdict: "False",
+          explanation:
+            "Drinking bleach or other disinfectants is extremely dangerous and can cause severe internal burns, poisoning, and death. It does not cure any disease. This is a dangerous myth that has caused real hospitalizations.",
+          citations: [
+            {
+              label: "PubMed — Ingestion of bleach: clinical effects",
+              url: "https://pubmed.ncbi.nlm.nih.gov/?term=bleach+ingestion+poisoning",
+            },
+            {
+              label: "WHO — Poisoning prevention",
+              url: "https://www.who.int/news-room/fact-sheets/detail/poisoning-prevention",
+            },
+          ],
+        },
+      };
+
+      // ====== DOM ELEMENTS ======
+      const claimInput = document.getElementById("claimInput");
+      const verifyBtn = document.getElementById("verifyBtn");
+      const demoBtn = document.getElementById("demoBtn");
+      const loadingState = document.getElementById("loadingState");
+      const resultSection = document.getElementById("resultSection");
+      const verdictBox = document.getElementById("verdictBox");
+      const verdictText = document.getElementById("verdictText");
+      const explanationText = document.getElementById("explanationText");
+      const citationsList = document.getElementById("citationsList");
+      const shareCardPreview = document.getElementById("shareCardPreview");
+      const copyCardBtn = document.getElementById("copyCardBtn");
+      const copyFeedback = document.getElementById("copyFeedback");
+
+      // ====== VERDICT STYLING ======
+      const VERDICT_CLASSES = {
+        Supported: "verdict-supported",
+        Misleading: "verdict-misleading",
+        False: "verdict-false",
+        "Needs Context": "verdict-context",
+      };
+
+      // ====== HELPERS ======
+      function setLoading(isLoading) {
+        loadingState.classList.toggle("hidden", !isLoading);
+        resultSection.classList.toggle(
+          "hidden",
+          isLoading || !resultSection.dataset.loaded,
+        );
+        verifyBtn.disabled = isLoading;
+      }
+
+      function renderResult(data) {
+        resultSection.dataset.loaded = "true";
+        resultSection.classList.remove("hidden");
+
+        // Verdict
+        verdictText.textContent = data.verdict || "Needs Context";
+        verdictBox.className =
+          "rounded-xl border p-4 " +
+          (VERDICT_CLASSES[data.verdict] || "verdict-context");
+
+        // Explanation
+        explanationText.textContent =
+          data.explanation || "No explanation returned.";
+
+        // Citations
+        citationsList.innerHTML = "";
+        (data.citations || []).forEach((c) => {
+          const li = document.createElement("li");
+          li.innerHTML = `<a href="${c.url}" target="_blank" rel="noopener" class="text-sky-700 underline hover:text-sky-900">${c.label}</a>`;
+          citationsList.appendChild(li);
+        });
+
+        // Share card
+        const cardText = buildShareCard(data);
+        shareCardPreview.textContent = cardText;
+      }
+
+      function buildShareCard(data) {
+        const lines = [
+          "🩺 MedCheck fact-check",
+          "",
+          `Verdict: ${data.verdict}`,
+          `Explanation: ${data.explanation}`,
+          "",
+          "Sources:",
+        ];
+        (data.citations || []).forEach((c) => {
+          lines.push(`• ${c.label}: ${c.url}`);
+        });
+        lines.push(
+          "",
+          "MedCheck is for health education only — not medical advice.",
+        );
+        return lines.join("\n");
+      }
+
+      // ====== WEBHOOK CALL ======
+      async function verifyClaim(claim) {
+        setLoading(true);
+        try {
+          const response = await fetch(WEBHOOK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ claim }),
+          });
+
+          if (!response.ok)
+            throw new Error("Webhook error: " + response.status);
+
+          const data = await response.json();
+          renderResult(data);
+        } catch (err) {
+          console.warn("Webhook failed, falling back to demo mode:", err);
+          // fallback: pick demo based on keyword
+          const lower = claim.toLowerCase();
+          let demoKey = "lemon";
+          if (lower.includes("vaccine") || lower.includes("autism"))
+            demoKey = "vaccine";
+          if (lower.includes("bleach") || lower.includes("disinfect"))
+            demoKey = "bleach";
+          renderResult(DEMO_RESULTS[demoKey]);
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      // ====== EVENTS ======
+      verifyBtn.addEventListener("click", () => {
+        const claim = claimInput.value.trim();
+        if (!claim) {
+          alert("Please paste a health claim first.");
+          return;
+        }
+        verifyClaim(claim);
+      });
+
+      demoBtn.addEventListener("click", () => {
+        const samples = [
+          "Drinking lemon water cures cancer",
+          "Vaccines cause autism",
+          "Drinking bleach cures diseases",
+        ];
+        const pick = samples[Math.floor(Math.random() * samples.length)];
+        claimInput.value = pick;
+        verifyClaim(pick);
+      });
+
+      copyCardBtn.addEventListener("click", async () => {
+        const text = shareCardPreview.textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          copyFeedback.classList.remove("hidden");
+          setTimeout(() => copyFeedback.classList.add("hidden"), 2000);
+        } catch {
+          alert("Copy failed — please select the text and copy manually.");
+        }
+      });
+    </script>
+  </body>
+</html>
